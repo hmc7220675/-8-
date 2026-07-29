@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<title>扫雷Puzzle</title>
+<style>
+/* ===== 全局 ===== */
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  font-family:-apple-system,"Microsoft YaHei","PingFang SC",sans-serif;
+  background:#1a1a2e;color:#fff;padding:12px;min-height:100vh;
+  display:flex;flex-direction:column;align-items:center;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+}
+/* ===== 顶部状态栏 ===== */
+.top-bar{
+  width:100%;max-width:480px;display:flex;justify-content:space-between;
+  align-items:center;padding:10px 14px;background:#16213e;
+  border-radius:12px;margin-bottom:10px;font-size:14px;
+}
+.top-bar .lv-name{font-weight:700;font-size:16px;color:#e94560}
+.top-bar .hearts{font-size:20px;letter-spacing:3px}
+.top-bar .dog-count{font-size:15px;font-weight:700;color:#f5c518;white-space:nowrap}
+.top-bar .timer{font-variant-numeric:tabular-nums;font-weight:700;color:#f5c518}
+/* ===== 操作按钮 ===== */
+.actions{
+  width:100%;max-width:480px;display:flex;gap:8px;margin-bottom:10px;
+}
+.actions button{
+  flex:1;padding:10px 0;border:none;border-radius:8px;
+  font-size:14px;font-weight:600;cursor:pointer;
+  background:#0f3460;color:#fff;transition:background .2s;
+}
+.actions button:hover{background:#1a5276}
+.actions button.primary{background:#e94560}
+.actions button.primary:hover{background:#d63851}
+.actions button:disabled{opacity:.4;cursor:not-allowed}
+
+/* ===== 关卡选择 ===== */
+.level-select{
+  width:100%;max-width:480px;display:flex;gap:6px;margin-bottom:10px;
+  flex-wrap:wrap;justify-content:center;
+}
+.level-select button{
+  width:40px;height:40px;border:none;border-radius:8px;
+  font-size:14px;font-weight:700;cursor:pointer;
+  background:#0f3460;color:#8899aa;transition:all .2s;
+}
+.level-select button.current{background:#e94560;color:#fff}
+.level-select button.passed{background:#2ecc71;color:#fff}
+
+/* ===== 棋盘 ===== */
+#board{
+  display:grid;gap:2px;padding:6px;border-radius:10px;
+  background:#0f3460;width:max-content;max-width:95vw;
+  touch-action:none;position:relative;
+}
+.cell{
+  width:var(--cell-size,44px);height:var(--cell-size,44px);
+  border-radius:5px;display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:calc(var(--cell-size,44px)*.35);
+  color:#fff;cursor:pointer;transition:transform .12s ease,opacity .15s;
+  position:relative;aspect-ratio:1;
+}
+.cell:active{transform:scale(.88)}
+/* 点击动画：1→0.9→1 */
+@keyframes tapPop{0%{transform:scale(1)}40%{transform:scale(.9)}100%{transform:scale(1)}}
+.cell.tap-pop{animation:tapPop .25s ease}
+/* 空格（void） */
+.cell.void{
+  background:repeating-linear-gradient(45deg,#1a1a3e,#1a1a3e 4px,#16213e 4px,#16213e 8px);
+  cursor:default;pointer-events:none;
+}
+/* 有色格子 - 未标记 */
+.cell.color{box-shadow:inset 0 0 0 2px rgba(255,255,255,.2)}
+/* 标记× */
+.cell.marked{opacity:.55}
+.cell.marked::after{
+  content:'✕';position:absolute;font-size:calc(var(--cell-size)*.55);
+  font-weight:900;color:rgba(255,255,255,.9);text-shadow:0 1px 3px rgba(0,0,0,.5);
+}
+/* 标记小狗 — 保持原色，用发光边框标识 */
+.cell.bomb-mine{box-shadow:inset 0 0 0 3px #fff,0 0 14px rgba(255,215,0,.7),0 0 30px rgba(255,215,0,.3)!important}
+.cell.bomb-mine::after{
+  content:'🐶';position:absolute;font-size:calc(var(--cell-size)*.55);
+  animation:pop .3s ease-out;
+}
+@keyframes pop{0%{transform:scale(0)}60%{transform:scale(1.2)}100%{transform:scale(1)}}
+/* 标记小狗错误 — 保持原色，显示红色 ✕ */
+.cell.bomb-wrong{}
+.cell.bomb-wrong::after{
+  content:'✕';position:absolute;font-size:calc(var(--cell-size)*.55);
+  color:#e94560;font-weight:900;text-shadow:0 0 8px rgba(233,69,96,.6),0 1px 3px rgba(0,0,0,.5);
+}
+/* 数字格子 - 不可操作 */
+.cell.number{
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.15);
+  cursor:default;pointer-events:none;
+  font-size:calc(var(--cell-size)*.55);
+  -webkit-text-stroke:1.5px #000;
+  text-shadow:0 1px 4px rgba(0,0,0,.7);
+}
+
+/* ===== 颜色方案 ===== */
+.cell.c-red{background:#e74c3c}
+.cell.c-green{background:#2ecc71}
+.cell.c-blue{background:#3498db}
+.cell.c-yellow{background:#f1c40f;color:#333}
+.cell.c-purple{background:#9b59b6}
+.cell.c-orange{background:#e67e22}
+.cell.c-cyan{background:#1abc9c}
+
+/* 数字颜色 */
+.cell.num-0{color:#8899aa}
+.cell.num-1{color:#3498db}
+.cell.num-2{color:#2ecc71}
+.cell.num-3{color:#e74c3c}
+.cell.num-4{color:#9b59b6}
+.cell.num-5{color:#e67e22}
+.cell.num-6{color:#1abc9c}
+.cell.num-7{color:#f1c40f}
+.cell.num-8{color:#fff}
+
+/* ===== 信息提示 ===== */
+.status{
+  width:100%;max-width:480px;min-height:24px;text-align:center;
+  font-size:13px;color:#f5c518;margin-top:8px;
+}
+.hint-text{
+  width:100%;max-width:480px;font-size:11px;color:#667;
+  text-align:center;margin-top:6px;line-height:1.5;
+}
+
+/* ===== 遮罩层 ===== */
+#overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.6);
+  display:none;align-items:center;justify-content:center;z-index:100;
+  backdrop-filter:blur(4px);
+}
+#overlay .box{
+  background:#16213e;border-radius:16px;padding:30px 36px;
+  text-align:center;min-width:260px;box-shadow:0 8px 40px rgba(0,0,0,.5);
+}
+#overlay .ot{font-size:32px;margin-bottom:6px}
+#overlay .om{font-size:16px;color:#aab;margin-bottom:20px}
+#overlay button{
+  padding:10px 28px;border:none;border-radius:8px;
+  font-size:15px;font-weight:700;cursor:pointer;margin:0 6px;
+  background:#0f3460;color:#fff;transition:background .2s;
+}
+#overlay button.primary{background:#e94560}
+#overlay button.primary:hover{background:#d63851}
+#overlay button:hover{background:#1a5276}
+#overlay .btn-group{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+
+/* ===== 响应式 ===== */
+@media(max-width:480px){
+  body{padding:8px}
+  .top-bar{font-size:13px;padding:8px 12px}
+  .top-bar .hearts{font-size:17px}
+  .actions button{font-size:13px;padding:8px 0}
+  .level-select button{width:36px;height:36px;font-size:13px}
+}
+@media(max-height:600px){
+  body{padding:6px}
+  .top-bar{padding:6px 10px;margin-bottom:6px}
+  .actions{margin-bottom:6px}
+}
+</style>
+</head>
+<body>
+
+<!-- ===== 顶部状态栏 ===== -->
+<div class="top-bar">
+  <div class="lv-name" id="lvName">关卡1</div>
+  <div class="dog-count" id="dogCount">🐶 0/0</div>
+  <div class="hearts" id="hearts">❤❤❤</div>
+  <div class="timer">⏱ <span id="timer">00:00</span></div>
+</div>
+
+<!-- ===== 操作按钮 ===== -->
+<div class="actions">
+  <button id="btnRestart" class="primary">🔄 重新开始</button>
+  <button id="btnImport">📂 导入关卡</button>
+  <button id="btnPrev" disabled>◀ 上一关</button>
+  <button id="btnNext">下一关 ▶</button>
+  <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+</div>
+
+<!-- ===== 关卡选择 ===== -->
+<div class="level-select" id="levelSelect">
+  <button data-idx="0" class="current">1</button>
+  <button data-idx="1">2</button>
+  <button data-idx="2">3</button>
+  <button data-idx="3">4</button>
+  <button data-idx="4">5</button>
+</div>
+
+<!-- ===== 棋盘 ===== -->
+<div id="board"></div>
+
+<!-- ===== 提示 ===== -->
+<div class="status" id="status"></div>
+<div class="hint-text">
+  👆 单击标记 ✕（排除） | 👆👆 双击标记 🐶（小狗）<br>
+  👇 滑动可批量标记 ✕ | 每种颜色只有 1 只 🐶<br>
+  🔢 数字 = 相邻方格中的 🐶 数量（横、竖、斜都算）
+</div>
+
+<!-- ===== 遮罩 ===== -->
+<div id="overlay">
+  <div class="box">
+    <div class="ot" id="resultIcon">🎉</div>
+    <div class="om" id="resultMsg">恭喜过关！</div>
+    <div class="btn-group">
+      <button id="btnRetry" class="primary">🔄 再玩一次</button>
+      <button id="btnNextLv" class="primary" style="display:none">下一关 ▶</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  扫雷Puzzle — 完整核心逻辑
+//  作者：AI 助手 | 平台：网页/移动端
+//  关键：每种颜色的格子中只有 1 颗炸弹
+// ============================================================
+
+// ===== 1. 调色板 =====
+// 每种颜色对应一个样式类名 .c-xxx
+const COLORS = ['red','green','blue','yellow','purple','orange','cyan'];
+
+// ===== 2. 关卡数据 =====
+// 字段说明：
+//   name      - 关卡名称
+//   width     - 棋盘列数
+//   height    - 棋盘行数
+//   timeLimit - 倒计时（秒）
+//   cells     - 长度为 width*height 的数组
+//     每个格子对象：
+//       color   - 颜色名（如 'red'），null 表示空格（void/墙）
+//       bomb    - true=此格有炸弹（每种颜色恰好1颗）
+//       number  - true=此格显示数字（自动计算周围炸弹数），不可操作
+//                 数字格子也有颜色，但玩家不能点击它
+const LEVELS = [
+  // ----- 关卡1: 3×3 红/绿 -----
+  {
+    name: '关卡1', width: 3, height: 3, timeLimit: 300,
+    cells: [
+      {color:'red'  ,bomb:false,number:true },{color:'green',bomb:false,number:false},{color:'green',bomb:true ,number:false},
+      {color:'red'  ,bomb:false,number:false},{color:'green',bomb:false,number:false},{color:'green',bomb:false,number:false},
+      {color:'red'  ,bomb:true ,number:false},{color:'red'  ,bomb:false,number:true },{color:'green',bomb:false,number:false},
+    ]
+  },
+  // ----- 关卡2: 4×4 黄/蓝/红 -----
+  {
+    name: '关卡2', width: 4, height: 4, timeLimit: 300,
+    cells: [
+      {color:'yellow',bomb:false,number:false},{color:'yellow',bomb:false,number:false},{color:'yellow',bomb:true ,number:false},{color:'yellow',bomb:false,number:true },
+      {color:'blue'  ,bomb:false,number:true },{color:'blue'  ,bomb:true ,number:false},{color:'red'   ,bomb:false,number:true },{color:'red'   ,bomb:false,number:false},
+      {color:'blue'  ,bomb:false,number:false},{color:'blue'  ,bomb:false,number:false},{color:'red'   ,bomb:false,number:false},{color:'red'   ,bomb:false,number:false},
+      {color:'blue'  ,bomb:false,number:true },{color:'blue'  ,bomb:false,number:false},{color:'red'   ,bomb:true ,number:false},{color:'red'   ,bomb:false,number:true },
+    ]
+  },
+  // ----- 关卡3: 4×4 蓝/黄/青 -----
+  {
+    name: '关卡3', width: 4, height: 4, timeLimit: 300,
+    cells: [
+      {color:'blue'  ,bomb:true ,number:false},{color:'blue'  ,bomb:false,number:true },{color:'blue'  ,bomb:false,number:false},{color:'blue'  ,bomb:false,number:true },
+      {color:'yellow',bomb:false,number:false},{color:'yellow',bomb:true ,number:false},{color:'blue'  ,bomb:false,number:false},{color:'blue'  ,bomb:false,number:false},
+      {color:'yellow',bomb:false,number:false},{color:'yellow',bomb:false,number:false},{color:'cyan'  ,bomb:false,number:true },{color:'cyan'  ,bomb:false,number:false},
+      {color:'yellow',bomb:false,number:false},{color:'cyan'  ,bomb:false,number:true },{color:'cyan'  ,bomb:true ,number:false},{color:'cyan'  ,bomb:false,number:false},
+    ]
+  },
+  // ----- 关卡4: 4×4 橙/蓝/红/紫 -----
+  {
+    name: '关卡4', width: 4, height: 4, timeLimit: 300,
+    cells: [
+      {color:'orange',bomb:false,number:false},{color:'orange',bomb:true ,number:false},{color:'orange',bomb:false,number:true },{color:'orange',bomb:false,number:false},
+      {color:'blue'  ,bomb:true ,number:false},{color:'blue'  ,bomb:false,number:true },{color:'red'   ,bomb:true ,number:false},{color:'red'   ,bomb:false,number:false},
+      {color:'blue'  ,bomb:false,number:false},{color:'blue'  ,bomb:false,number:false},{color:'red'   ,bomb:false,number:false},{color:'red'   ,bomb:false,number:false},
+      {color:'purple',bomb:true ,number:false},{color:'blue'  ,bomb:false,number:true },{color:'red'   ,bomb:false,number:false},{color:'red'   ,bomb:false,number:false},
+    ]
+  },
+  // ----- 关卡5: 5×5 黄/紫/蓝/红/青 -----
+  {
+    name: '关卡5', width: 5, height: 5, timeLimit: 300,
+    cells: [
+      {color:'yellow',bomb:true ,number:false},{color:'purple',bomb:false,number:true },{color:'purple',bomb:true ,number:false},{color:'purple',bomb:false,number:false},{color:'blue'  ,bomb:false,number:true },
+      {color:'yellow',bomb:false,number:true },{color:'yellow',bomb:false,number:false},{color:'blue'  ,bomb:false,number:false},{color:'purple',bomb:false,number:false},{color:'blue'  ,bomb:false,number:false},
+      {color:'yellow',bomb:false,number:false},{color:'yellow',bomb:false,number:false},{color:'blue'  ,bomb:false,number:true },{color:'blue'  ,bomb:true ,number:false},{color:'blue'  ,bomb:false,number:true },
+      {color:'red'   ,bomb:false,number:true },{color:'red'   ,bomb:false,number:false},{color:'cyan'  ,bomb:true ,number:false},{color:'cyan'  ,bomb:false,number:false},{color:'cyan'  ,bomb:false,number:false},
+      {color:'red'   ,bomb:false,number:false},{color:'red'   ,bomb:true ,number:false},{color:'cyan'  ,bomb:false,number:true },{color:'cyan'  ,bomb:false,number:false},{color:'cyan'  ,bomb:false,number:true },
+    ]
+  },
+];
+
+// ===== 3. 游戏状态 =====
+const state = {
+  level: null,       // 当前关卡原始数据
+  cells: [],         // 运行时格子状态 [{color,bomb,number,marked,bombMarked,revealed}]
+  width: 0, height: 0,
+  hearts: 3, timeLeft: 0, timeLimit: 0,
+  totalBombs: 0,     // 总炸弹数
+  foundBombs: 0,     // 已正确标记的炸弹数
+  over: false,       // 游戏是否结束
+  win: false,        // 是否胜利
+  curIdx: 0,         // 当前关卡索引
+  timerId: null,
+  statusTimer: null,
+  slideCells: [],    // 滑动经过的格子索引
+};
+
+// ===== 4. DOM 引用 =====
+const boardEl = document.getElementById('board');
+const lvNameEl = document.getElementById('lvName');
+const dogCountEl = document.getElementById('dogCount');
+const heartsEl = document.getElementById('hearts');
+const timerEl = document.getElementById('timer');
+const statusEl = document.getElementById('status');
+const overlayEl = document.getElementById('overlay');
+const resultIconEl = document.getElementById('resultIcon');
+const resultMsgEl = document.getElementById('resultMsg');
+const btnRetry = document.getElementById('btnRetry');
+const btnNextLv = document.getElementById('btnNextLv');
+const levelBtns = document.querySelectorAll('#levelSelect button');
+
+// ===== 5. 工具函数 =====
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// 显示底部提示，3.5秒后自动消失
+function showStatus(msg, isError) {
+  statusEl.textContent = msg;
+  statusEl.style.color = isError ? '#e94560' : '#f5c518';
+  clearTimeout(state.statusTimer);
+  state.statusTimer = setTimeout(() => {
+    statusEl.textContent = '';
+  }, 3500);
+}
+
+// ===== 6. 核心：计算每个数字格子周围炸弹数 =====
+function calcNumbers() {
+  const {width, height} = state;
+  for (let i = 0; i < state.cells.length; i++) {
+    const cell = state.cells[i];
+    if (!cell.number) continue; // 只计算标记了 number=true 的格子
+    const x = i % width, y = Math.floor(i / width);
+    let count = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const ni = ny * width + nx;
+        if (state.cells[ni].bomb) count++;
+      }
+    }
+    cell.numberValue = count; // 存储计算出的数字
+  }
+}
+
+// ===== 7. 校验关卡数据 =====
+function validateLevel(data) {
+  if (!data || !data.width || !data.height || !Array.isArray(data.cells)) {
+    return '关卡数据格式错误';
+  }
+  if (data.cells.length !== data.width * data.height) {
+    return '格子数量不匹配';
+  }
+  // 统计每种颜色的炸弹数
+  const bombCount = {};
+  for (const c of data.cells) {
+    if (c.color && c.bomb) {
+      bombCount[c.color] = (bombCount[c.color] || 0) + 1;
+    }
+  }
+  for (const [color, count] of Object.entries(bombCount)) {
+    if (count !== 1) {
+      return `颜色 "${color}" 有 ${count} 颗炸弹（要求每种颜色恰好 1 颗）`;
+    }
+  }
+  return null; // 校验通过
+}
+
+// ===== 8. 加载关卡 =====
+function loadLevel(data, idx) {
+  // 校验
+  const err = validateLevel(data);
+  if (err) {
+    alert('关卡数据错误：' + err);
+    return;
+  }
+
+  state.curIdx = idx >= 0 ? idx : state.curIdx;
+  state.level = data;
+  state.width = data.width;
+  state.height = data.height;
+  state.timeLimit = data.timeLimit || 120;
+  state.hearts = 3;
+  state.over = false;
+  state.win = false;
+  state.foundBombs = 0;
+
+  // 深拷贝 cells 并添加运行时字段
+  state.cells = data.cells.map(c => ({
+    color: c.color || null,
+    bomb: !!c.bomb,
+    number: !!c.number,
+    numberValue: 0,
+    marked: false,       // 是否标记了 ✕
+    bombMarked: false,   // 是否标记了 🐶
+    wrongMark: false,    // 标记炸弹错误
+    revealed: false,     // 是否翻开（数字格子自动翻开）
+  }));
+
+  // 统计总炸弹数
+  state.totalBombs = state.cells.filter(c => c.bomb).length;
+
+  // 计算数字格子的值
+  calcNumbers();
+
+  // 数字格子自动设为 revealed
+  for (const c of state.cells) {
+    if (c.number) c.revealed = true;
+  }
+
+  // 更新 UI
+  updateUI();
+  updateLevelButtons();
+  hideOverlay();
+  startTimer();
+  render();
+  showStatus('🎮 找出所有小狗！');
+}
+
+// ===== 9. 加载内置关卡 =====
+function loadEmbedded(idx) {
+  if (idx < 0 || idx >= LEVELS.length) return;
+  loadLevel(JSON.parse(JSON.stringify(LEVELS[idx])), idx);
+}
+
+// ===== 10. 计算格子大小 =====
+function calcCellSize() {
+  const W = state.width, H = state.height;
+  const availW = Math.min(window.innerWidth - 24, 520);
+  const availH = window.innerHeight - 200;
+  const maxByW = Math.floor((availW - (W + 1) * 2 - 12) / W);
+  const maxByH = Math.floor((availH - (H + 1) * 2 - 12) / H);
+  return Math.min(52, Math.max(30, Math.min(maxByW, maxByH)));
+}
+
+// ===== 11. 渲染棋盘 =====
+function render() {
+  const sz = calcCellSize();
+  boardEl.style.setProperty('--cell-size', sz + 'px');
+  boardEl.style.gridTemplateColumns = 'repeat(' + state.width + ', ' + sz + 'px)';
+  boardEl.innerHTML = '';
+
+  for (let i = 0; i < state.cells.length; i++) {
+    const cell = state.cells[i];
+    const el = document.createElement('div');
+    el.className = 'cell';
+    el.dataset.i = i;
+
+    if (cell.color === null) {
+      // 空格（墙）
+      el.classList.add('void');
+    } else {
+      // 有颜色的格子
+      el.classList.add('c-' + cell.color);
+
+      if (cell.number) {
+        // 数字格子：显示数字，不可操作
+        el.classList.add('number');
+        const val = cell.numberValue;
+        el.textContent = val;
+        el.classList.add('num-' + val);
+      } else if (cell.marked) {
+        // 标记了 ✕
+        el.classList.add('color', 'marked');
+      } else if (cell.bombMarked) {
+        // 标记了炸弹
+        if (cell.wrongMark) {
+          el.classList.add('bomb-wrong');
+        } else {
+          el.classList.add('bomb-mine');
+        }
+      } else {
+        // 普通颜色格子
+        el.classList.add('color');
+      }
+    }
+
+    boardEl.appendChild(el);
+  }
+}
+
+// ===== 12. 更新状态 UI（关卡名、❤、计时器） =====
+function updateUI() {
+  lvNameEl.textContent = state.level ? state.level.name : '—';
+  heartsEl.textContent = '❤'.repeat(state.hearts) + '🤍'.repeat(3 - state.hearts);
+  dogCountEl.textContent = '🐶 ' + state.foundBombs + '/' + state.totalBombs;
+}
+
+function updateTimer() {
+  const t = state.timeLeft;
+  const m = String(Math.floor(t / 60)).padStart(2, '0');
+  const s = String(t % 60).padStart(2, '0');
+  timerEl.textContent = m + ':' + s;
+}
+
+function startTimer() {
+  clearInterval(state.timerId);
+  state.timeLeft = state.timeLimit;
+  updateTimer();
+  state.timerId = setInterval(() => {
+    if (state.over) return;
+    state.timeLeft--;
+    updateTimer();
+    if (state.timeLeft <= 0) {
+      state.timeLeft = 0;
+      updateTimer();
+      clearInterval(state.timerId);
+      gameOver(false, '⏰ 时间到！');
+    }
+  }, 1000);
+}
+
+// ===== 13. 更新关卡按钮状态 =====
+function updateLevelButtons() {
+  levelBtns.forEach(btn => {
+    const idx = +btn.dataset.idx;
+    btn.classList.toggle('current', idx === state.curIdx);
+  });
+  document.getElementById('btnPrev').disabled = state.curIdx <= 0;
+  document.getElementById('btnNext').disabled = state.curIdx >= LEVELS.length - 1;
+}
+
+// ===== 14. 格子交互 =====
+
+// 14a. 更新单个格子 DOM（不重建整个棋盘，提升性能）
+function updateCellDOM(idx) {
+  const el = boardEl.children[idx];
+  if (!el) return;
+  const cell = state.cells[idx];
+  el.className = 'cell';
+  if (cell.color && cell.color !== null) el.classList.add('c-' + cell.color);
+
+  if (cell.color === null) {
+    el.classList.add('void');
+    el.textContent = '';
+  } else if (cell.number) {
+    el.classList.add('number');
+    const val = cell.numberValue;
+    el.textContent = val;
+    el.classList.add('num-' + val);
+  } else if (cell.marked) {
+    el.classList.add('color', 'marked');
+    el.textContent = '';
+  } else if (cell.bombMarked) {
+    if (cell.wrongMark) el.classList.add('bomb-wrong');
+    else el.classList.add('bomb-mine');
+    el.textContent = '';
+  } else {
+    el.classList.add('color');
+    el.textContent = '';
+  }
+}
+
+// 14b. 单击标记 ✕（切换）— 只用更新单个格子
+function toggleMark(idx) {
+  if (state.over) return;
+  const cell = state.cells[idx];
+  if (!cell || !cell.color || cell.number || cell.bombMarked) return;
+  cell.marked = !cell.marked;
+  updateCellDOM(idx);
+  const el = boardEl.children[idx];
+  if (el) { el.classList.remove('tap-pop'); void el.offsetWidth; el.classList.add('tap-pop'); }
+  checkWin();
+}
+
+// 14c. 标记炸弹
+function markBomb(idx) {
+  if (state.over) return;
+  const cell = state.cells[idx];
+  if (!cell || !cell.color || cell.number || cell.marked) return;
+
+  if (cell.bombMarked) {
+    cell.bombMarked = false;
+    cell.wrongMark = false;
+    if (cell.bomb) state.foundBombs--;
+    showStatus('🔍 取消炸弹标记');
+    updateUI();
+    updateCellDOM(idx);
+  } else {
+    cell.bombMarked = true;
+    if (cell.bomb) {
+      cell.wrongMark = false;
+      state.foundBombs++;
+      showStatus('✅ 正确！找到小狗！(' + state.foundBombs + '/' + state.totalBombs + ')');
+      updateUI();
+      updateCellDOM(idx);
+    } else {
+      cell.wrongMark = true;
+      state.hearts--;
+      showStatus('💥 标记错误！扣 1 颗心', true);
+      updateUI();
+      updateCellDOM(idx);
+      if (state.hearts <= 0) {
+        gameOver(false, '💔 3 颗心都用完了');
+        render();
+        return;
+      }
+    }
+  }
+  checkWin();
+}
+
+// ===== 15. 胜利判定 =====
+function checkWin() {
+  if (state.over) return;
+  if (state.foundBombs === state.totalBombs) {
+    const allCorrect = state.cells.every(c => {
+      if (c.bombMarked) return c.bomb;
+      if (c.bomb) return false;
+      return true;
+    });
+    if (allCorrect) gameOver(true, '🎉 找到了所有的小狗！');
+  }
+}
+
+// ===== 16. 游戏结束 =====
+function gameOver(won, msg) {
+  if (state.over) return;
+  state.over = true; state.win = won;
+  clearInterval(state.timerId);
+  if (won) {
+    resultIconEl.textContent = '🎉';
+    resultMsgEl.textContent = msg + '\n用时 ' + formatTime(state.timeLimit - state.timeLeft);
+    btnNextLv.style.display = (state.curIdx < LEVELS.length - 1) ? 'inline-block' : 'none';
+    btnRetry.style.display = 'inline-block';
+    // 胜利弹窗延迟 1 秒弹出，让玩家先看到最后标记的 🐶
+    setTimeout(() => { overlayEl.style.display = 'flex'; }, 1000);
+  } else {
+    resultIconEl.textContent = '💔';
+    resultMsgEl.textContent = msg;
+    btnNextLv.style.display = 'none';
+    btnRetry.style.display = 'inline-block';
+    overlayEl.style.display = 'flex';
+  }
+}
+function formatTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? m + '分' + s + '秒' : s + '秒';
+}
+function hideOverlay() { overlayEl.style.display = 'none'; }
+
+// ===== 17. 触摸/鼠标事件处理（双击优化版） =====
+// 单击延迟 300ms 确认：pointerup 后等 300ms，无第二次 down → toggleMark
+// 双击 = 第二次 pointerdown 在同一格 < 380ms → 取消单击定时器，立即 markBomb
+// 滑动 = pointermove > 8px → 标记起始格 + 途经格（单格更新）
+
+let pdTime = 0, pdX = 0, pdY = 0, pdIdx = -1;
+let slideOn = false, slideMoved = false;
+let singleTapTimer = null;
+
+boardEl.addEventListener('pointerdown', function(e) {
+  const t = e.target.closest('.cell');
+  if (!t) return;
+  const i = +t.dataset.i;
+  const cell = state.cells[i];
+  if (!cell || !cell.color || cell.number || state.over) { pdIdx = -1; return; }
+
+  const now = Date.now();
+
+  // ★★★ 如果有待处理的单击定时器，且本次 down 在同一格、时间短 →
+  //     这是双击！取消单击，直接标记炸弹
+  if (singleTapTimer && pdIdx === i && now - pdTime < 380) {
+    clearTimeout(singleTapTimer);
+    singleTapTimer = null;
+    slideOn = false; pdIdx = -1;
+    markBomb(i);
+    return;
+  }
+
+  pdTime = now; pdX = e.clientX; pdY = e.clientY; pdIdx = i;
+  slideOn = true; slideMoved = false;
+  state.slideCells = [];
+});
+
+boardEl.addEventListener('pointermove', function(e) {
+  if (!slideOn || state.over) return;
+
+  const dx = e.clientX - pdX, dy = e.clientY - pdY;
+  if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+    if (!slideMoved) {
+      if (singleTapTimer) { clearTimeout(singleTapTimer); singleTapTimer = null; }
+      slideMoved = true;
+      const first = state.cells[pdIdx];
+      if (first && !first.bombMarked) {
+        first.marked = true;
+        updateCellDOM(pdIdx);
+        state.slideCells.push(pdIdx);
+      }
+    }
+  }
+
+  if (!slideMoved) return;
+
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  if (!el || !el.classList.contains('cell')) return;
+  const i = +el.dataset.i;
+  if (state.slideCells.includes(i)) return;
+  const cell = state.cells[i];
+  if (!cell || !cell.color || cell.number || cell.bombMarked) return;
+
+  state.slideCells.push(i);
+  cell.marked = true;
+  updateCellDOM(i);
+});
+
+window.addEventListener('pointerup', function(e) {
+  if (!slideOn) return;
+  slideOn = false;
+
+  if (slideMoved) {
+    state.slideCells = []; pdIdx = -1;
+    checkWin();
+    return;
+  }
+
+  // 单击：延迟 300ms 确认（等待可能的双击）
+  if (pdIdx >= 0) {
+    const idx = pdIdx;
+    singleTapTimer = setTimeout(() => {
+      singleTapTimer = null;
+      toggleMark(idx);
+    }, 300);
+  }
+
+  state.slideCells = [];
+});
+
+// ===== 18. 按钮事件绑定 =====
+
+// 重新开始
+document.getElementById('btnRestart').onclick = () => {
+  if (state.level) loadLevel(state.level, state.curIdx);
+};
+
+// 上一关 / 下一关
+document.getElementById('btnPrev').onclick = () => {
+  if (state.curIdx > 0) loadEmbedded(state.curIdx - 1);
+};
+document.getElementById('btnNext').onclick = () => {
+  if (state.curIdx < LEVELS.length - 1) loadEmbedded(state.curIdx + 1);
+};
+
+// 导入关卡（从编辑器导出的 .json）
+document.getElementById('btnImport').onclick = () => document.getElementById('fileInput').click();
+document.getElementById('fileInput').onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (!data.width || !data.height || !Array.isArray(data.cells)
+          || data.cells.length !== data.width * data.height) {
+        alert('文件格式不正确：需要 width、height 以及长度匹配的 cells。');
+        return;
+      }
+      loadLevel(data);
+      state.curIdx = -1; // 标记为自定义关卡
+      updateLevelButtons();
+      showStatus('📂 已导入：' + (data.name || '自定义关卡'));
+    } catch (err) {
+      alert('解析失败：' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+};
+
+// 关卡选择按钮
+levelBtns.forEach(btn => {
+  btn.onclick = () => loadEmbedded(+btn.dataset.idx);
+});
+
+// 遮罩按钮
+btnRetry.onclick = () => {
+  if (state.level) loadLevel(state.level, state.curIdx);
+};
+btnNextLv.onclick = () => {
+  if (state.curIdx < LEVELS.length - 1) loadEmbedded(state.curIdx + 1);
+};
+
+// ===== 19. 键盘快捷键 =====
+document.addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') document.getElementById('btnRestart').click();
+});
+
+// ===== 20. 窗口尺寸变化时重新渲染 =====
+window.addEventListener('resize', () => {
+  if (state.level) render();
+});
+
+// ===== 21. 启动游戏 =====
+loadEmbedded(0);
+</script>
+</body>
+</html>
